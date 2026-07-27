@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// 1. Roles Definition
+enum Role {
+  ADMIN
+  MANAGER
+  ENGINEER
+}
+
+// 2. Transfer Direction Status
+enum TransferStatus {
+  PENDING
+  DISPATCHED
+  RECEIVED
+  CANCELLED
+}
+
+// Action types for stock audit logs
+enum ActionType {
+  CREATED
+  ADJUSTED
+  TRANSFERRED_OUT
+  TRANSFERRED_IN
+}
+
+// 3. User Model
+model User {
+  id        String   @id @default(uuid())
+  fullName  String
+  email     String   @unique
+  password  String
+  role      Role     @default(ENGINEER)
+
+  // Managers default to "Lagos HQ"; Engineers specify regional locations
+  location  String   @default("Lagos HQ")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationships
+  createdItems      InventoryItem[] @relation("CreatedBy")
+  transfersSent     StockTransfer[] @relation("Sender")
+  transfersReceived StockTransfer[] @relation("Receiver")
+  stockLogs         StockLog[]
+
+  @@map("users")
+}
+
+// 4. Inventory Item Model
+model InventoryItem {
+  id           String   @id @default(uuid())
+  machineModel String   // e.g., "SPF3000TL 24V", "Hope 48V 5kWh"
+  partCode     String?  // Optional part code
+  partNumber   String   @unique // UNIQUE IDENTIFIER (e.g., "SKTV03.0000501")
+  sparePart    String?  // Optional spare part name/tag
+  description  String
+  quantity     Int      @default(0)
+  location     String   @default("Lagos HQ")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Foreign key linking to Creator
+  createdById  String
+  createdBy    User     @relation("CreatedBy", fields: [createdById], references: [id])
+
+  // Transfer history & Stock movement logs
+  transfers    StockTransfer[]
+  logs         StockLog[]
+
+  @@map("createInventoryItems")
+}
+
+// 5. Stock Transfer Model (Managers send -> Engineers receive)
+// model StockTransfer {
+//   id           String         @id @default(uuid())
+//   itemId       String
+//   item         InventoryItem  @relation(fields: [itemId], references: [id])
+
+//   quantity     Int
+//   status       TransferStatus @default(PENDING)
+
+//   // Sender MUST be a Manager
+//   senderId     String
+//   sender       User           @relation("Sender", fields: [senderId], references: [id])
+
+//   // Receiver MUST be an Engineer
+//   receiverId   String
+//   receiver     User           @relation("Receiver", fields: [receiverId], references: [id])
+
+//   fromLocation String         @default("Lagos HQ")
+//   toLocation   String         // Engineer's specific location
+
+//   // TIMESTAMPS
+//   dispatchedAt DateTime?      // Populated when status moves to DISPATCHED
+//   receivedAt   DateTime?      // Populated when status moves to RECEIVED
+
+//   createdAt    DateTime       @default(now())
+//   updatedAt    DateTime       @updatedAt
+
+//   @@index([receiverId])
+//   @@index([senderId])
+//   @@index([itemId])
+
+//   @@map("stock_transfers")
+// }
+
+// // 6. Stock Audit Log Model
+// model StockLog {
+//   id        String        @id @default(uuid())
+//   itemId    String
+//   item      InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+//   userId    String
+//   user      User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+//   action    String
+//   quantity  Int
+//   notes     String?
+//   createdAt DateTime      @default(now())
+
+//   @@index([itemId])
+//   @@index([userId])
+
+//   @@map("stock_logs")
+// }
+
+
+
+// 5. Stock Transfer Model
+model StockTransfer {
+  id           String         @id @default(uuid())
+  itemId       String
+  item         InventoryItem  @relation(fields: [itemId], references: [id])
+  
+  quantity     Int
+  status       TransferStatus @default(PENDING)
+  notes        String?        // <-- Added notes field
+  
+  senderId     String
+  sender       User           @relation("Sender", fields: [senderId], references: [id])
+  
+  receiverId   String
+  receiver     User           @relation("Receiver", fields: [receiverId], references: [id])
+  
+  fromLocation String         @default("Lagos HQ")
+  toLocation   String         
+  
+  dispatchedAt DateTime?      
+  receivedAt   DateTime?      
+  
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([receiverId])
+  @@index([senderId])
+  @@index([itemId])
+
+  @@map("stock_transfers")
+}
+
+// 6. Stock Audit Log Model
+model StockLog {
+  id        String     @id @default(uuid())
+  itemId    String
+  item      InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  action    ActionType // <-- Changed from String to ActionType enum
+  quantity  Int
+  notes     String?
+  createdAt DateTime   @default(now())
+
+  @@index([itemId])
+  @@index([userId])
+
+  @@map("stock_logs")
+}
