@@ -3,6 +3,8 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { connectDB, disconnectDB } from './config/db.js';
 import routes from "./routes/index.js";
+import cors from "cors";
+
 
 dotenv.config();
 
@@ -13,7 +15,7 @@ const PORT = process.env.PORT || 8000;
 connectDB();
 
 app.use(express.json());
-
+app.use(cors());
 app.use("/api", routes);
 
 // Store the returned HTTP server instance so process handlers can close it
