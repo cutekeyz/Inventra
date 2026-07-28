@@ -1,7 +1,7 @@
 import { Response } from "express";
 import { prisma } from "../config/db.js";
 import { AuthenticatedRequest } from "../middleware/auth.middleware.js";
-import { TransferStatus, Role } from "@prisma/client";
+import { Prisma, TransferStatus, Role } from "@prisma/client";
 
 // Local Action Type definition matching stock logs
 export type ActionType = "CREATED" | "ADJUSTED" | "TRANSFERRED_OUT" | "TRANSFERRED_IN";
@@ -47,82 +47,6 @@ export const getInventoryItems = async (
     res.status(500).json({ error: "Failed to fetch inventory items" });
   }
 };
-
-// POST /api/inventory - Create a new inventory item
-// export const createInventoryItem = async (
-//   req: AuthenticatedRequest,
-//   res: Response
-// ): Promise<void> => {
-//   try {
-//     const { machineModel, partCode, partNumber, sparePart, description, quantity, location } = req.body;
-//     const createdById = req.user?.userId;
-
-//     if (!machineModel || !partNumber || quantity === undefined || !createdById) {
-//       res.status(400).json({
-//         error: "machineModel, partNumber, and quantity are required fields",
-//       });
-//       return;
-//     }
-
-//     const parsedQuantity = parseInt(quantity, 10);
-//     if (isNaN(parsedQuantity) || parsedQuantity < 0) {
-//       res.status(400).json({ error: "Quantity must be a non-negative integer" });
-//       return;
-//     }
-
-//     const targetLocation = location || "Lagos HQ";
-
-//     const existingItem = await prisma.inventoryItem.findUnique({
-//       where: { partNumber: String(partNumber) },
-//     });
-
-//     if (existingItem) {
-//       res.status(409).json({
-//         error: `An inventory item with part number '${partNumber}' already exists`,
-//       });
-//       return;
-//     }
-
-//     const result = await prisma.$transaction(async (tx) => {
-//       const item = await tx.inventoryItem.create({
-//         data: {
-//           machineModel,
-//           partCode: partCode || "",
-//           partNumber,
-//           sparePart: sparePart || "",
-//           description: description || "",
-//           quantity: parsedQuantity,
-//           location: targetLocation,
-//           createdById,
-//         },
-//       });
-
-//       await tx.stockLog.create({
-//         data: {
-//           itemId: item.id,
-//           userId: createdById,
-//           action: "CREATED",
-//           quantity: parsedQuantity,
-//           notes: "Initial inventory creation",
-//         },
-//       });
-
-//       return item;
-//     });
-
-//     res.status(201).json({
-//       message: "Inventory item created successfully",
-//       item: result,
-//     });
-//   } catch (error) {
-//     const errorMessage = error instanceof Error ? error.message : String(error);
-//     console.error("Create Inventory Item Error:", errorMessage);
-//     res.status(500).json({ error: "Failed to create inventory item" });
-//   }
-// };
-
-
-import { Prisma } from "@prisma/client";
 
 export const createInventoryItem = async (
   req: AuthenticatedRequest,
@@ -178,22 +102,12 @@ export const createInventoryItem = async (
           quantity: parsedQuantity,
           location: targetLocation,
           createdById,
-        },  select: {
-        createdById: true,
-        machineModel: true,
-        partCode: true,
-        partNumber: true,
-        sparePart: true,
-        description: true,
-        quantity: true,
-        location: true,
-        createdAt: true
-      },
+        }
       });
 
       await tx.stockLog.create({
         data: {
-          itemId: item.createdById,
+          itemId: item.id,
           userId: createdById,
           action: "CREATED",
           quantity: parsedQuantity,
@@ -329,6 +243,51 @@ export const updateInventoryItem = async (
 
 // --- STOCK TRANSFERS ---
 
+// GET /api/inventory/transfers/preview/:itemId - Lookup item details for transfer form review
+export const lookupItemForTransfer = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  try {
+    const itemId = String(req.params.itemId).trim();
+
+    if (!itemId) {
+      res.status(400).json({ error: "Item ID is required" });
+      return;
+    }
+
+    const item = await prisma.inventoryItem.findUnique({
+      where: { id: itemId },
+      select: {
+        id: true,
+        machineModel: true,
+        partCode: true,
+        partNumber: true,
+        sparePart: true,
+        description: true,
+        quantity: true,
+        location: true,
+        createdAt: true,
+        updatedAt: true,
+        createdBy: {
+          select: { id: true, fullName: true, email: true },
+        },
+      },
+    });
+
+    if (!item) {
+      res.status(404).json({ error: "Inventory item not found for the provided ID" });
+      return;
+    }
+
+    res.status(200).json({ item });
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error("Lookup Item For Transfer Error:", errorMessage);
+    res.status(500).json({ error: "Failed to lookup inventory item" });
+  }
+};
+
 // GET /api/inventory/transfers/history - View pending/completed transfers
 export const getTransferHistory = async (
   req: AuthenticatedRequest,
@@ -391,6 +350,14 @@ export const dispatchStockTransfer = async (
 
     if (!senderId) {
       res.status(401).json({ error: "Unauthenticated sender" });
+      return;
+    }
+
+    if (
+      req.user?.role !== Role.MANAGER &&
+      req.user?.role !== Role.ADMIN
+    ) {
+      res.status(403).json({ error: "Only managers or admins can dispatch stock transfers" });
       return;
     }
 
@@ -522,7 +489,8 @@ export const updateTransferStatus = async (
             userId: transfer.receiverId,
             action: "TRANSFERRED_IN",
             quantity: transfer.quantity,
-            notes: `Received transfer ID: ${transfer.id}`,
+            notes: `Received transfer ID: ${transfer.id}`
+            
           },
         });
       } else if (status === TransferStatus.CANCELLED) {

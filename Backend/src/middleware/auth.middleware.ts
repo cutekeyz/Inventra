@@ -16,7 +16,6 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthPayload;
 }
 
-// const JWT_SECRET = process.env.JWT_SECRET || "your-fallback-secret-key";
 
 // 1. Authenticate Token Middleware
 export const authenticateToken = (

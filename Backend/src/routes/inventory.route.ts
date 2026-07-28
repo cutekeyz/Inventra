@@ -1,44 +1,55 @@
 import { Router } from "express";
+import { Role } from "@prisma/client";
+import {
+  getInventoryItems,
+  createInventoryItem,
+  getInventoryItemById,
+  updateInventoryItem,
+  lookupItemForTransfer,
+  getTransferHistory,
+  dispatchStockTransfer,
+  updateTransferStatus,
+} from "../controller/inventory.controller.js";
+import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-// --- INVENTORY MANAGEMENT ---
+router.use(authenticateToken);
 
-// GET /api/inventory - List stock items (filtered by location or query)
-router.get("/", (req, res) => {
-  res.json({ message: "Fetch inventory items" });
-});
+// --- STOCK TRANSFERS (static routes before /:id) ---
 
-// POST /api/inventory - Create a new inventory item
-router.post("/createInventoryItem", (req, res) => {
-  res.json({ message: "Create inventory item" });
-});
+// GET /api/inventory/transfers/history
+router.get("/transfers/history", getTransferHistory);
 
-// GET /api/inventory/:id - Fetch item details with logs
-router.get("/:id", (req, res) => {
-  res.json({ message: `Fetch item details for ID: ${req.params.id}` });
-});
-
-// PATCH /api/inventory/:id - Update stock quantity or description
-router.patch("/:id", (req, res) => {
-  res.json({ message: `Update item ID: ${req.params.id}` });
-});
-
-// --- STOCK TRANSFERS ---
-
-// GET /api/inventory/transfers/history - View pending/completed transfers
-router.get("/transfers/history", (req, res) => {
-  res.json({ message: "Fetch stock transfer history" });
-});
+// GET /api/inventory/transfers/preview/:itemId - Lookup item by ID for transfer form
+router.get("/transfers/preview/:itemId", lookupItemForTransfer);
 
 // POST /api/inventory/transfers - Manager dispatches items to an Engineer
-router.post("/transfers", (req, res) => {
-  res.json({ message: "Dispatch stock transfer" });
-});
+router.post(
+  "/transfers",
+  authorizeRoles(Role.MANAGER, Role.ADMIN),
+  dispatchStockTransfer
+);
 
 // PATCH /api/inventory/transfers/:id/status - Engineer accepts or cancels transfer
-router.patch("/transfers/:id/status", (req, res) => {
-  res.json({ message: `Update transfer status for ID: ${req.params.id}` });
-});
+router.patch(
+  "/transfers/:id/status",
+  authorizeRoles(Role.ENGINEER, Role.MANAGER, Role.ADMIN),
+  updateTransferStatus
+);
+
+// --- INVENTORY MANAGEMENT ---
+
+// GET /api/inventory
+router.get("/", getInventoryItems);
+
+// POST /api/inventory/createInventoryItem
+router.post("/createInventoryItem", createInventoryItem);
+
+// GET /api/inventory/:id
+router.get("/:id", getInventoryItemById);
+
+// PATCH /api/inventory/:id
+router.patch("/:id", updateInventoryItem);
 
 export default router;

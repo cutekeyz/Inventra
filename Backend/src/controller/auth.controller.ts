@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/db.js";
-import { AuthenticatedRequest } from "../middleware/auth.middleware.js";
+import { AuthenticatedRequest,  } from "../middleware/auth.middleware.js";
 import { Role } from "@prisma/client";
 import { JWT_SECRET } from "../config/env.js";
 
